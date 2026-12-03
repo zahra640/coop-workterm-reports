@@ -6,9 +6,11 @@
 
 import type { ReportContent } from "./types";
 import summer2026 from "./summer-2026";
+import fall2026 from "./fall-2026";
 
 const REPORTS: Record<string, ReportContent> = {
     "Summer-2026": summer2026,
+    "Fall-2026": fall2026,
 };
 
 

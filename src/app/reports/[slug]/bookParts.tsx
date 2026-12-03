@@ -97,7 +97,6 @@ export function DataPage({ term, content }: { term: Term; content: ReportContent
 
 export function TitlePage({ term, content, howTo }: { term: Term; content: ReportContent; howTo: string }) {
     const [lead, tail] = splitTitle(content.title);
-    const secs = content.sections;
     return (
         <div className={s.titlePage}>
             <p className={s.kicker}>
@@ -112,9 +111,6 @@ export function TitlePage({ term, content, howTo }: { term: Term; content: Repor
                 <circle cx="6" cy="22" r="5" />
                 <circle cx="214" cy="12" r="5" />
             </svg>
-            <p className={s.imprint}>
-                {secs.length} stops · {secs.reduce((m, x) => m + minutes(x), 0)} min read
-            </p>
             <p className={s.howTo}>{howTo}</p>
             <Link href="/" className={s.shelf}>
                 ← all reports

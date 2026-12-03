@@ -61,7 +61,7 @@ export const terms: Term[] = [
         range: "Sept-Dec 2026",
         badge: { kind: "logo", src: "/logos/vehiklLogo.png" },
         company: "Vehikl",
-        state: "Current",
+        state: "Done",
         role: "Software Developer",
         tags: ["Laravel", "Vue 3", "Pairing", "Pest"],
     },
