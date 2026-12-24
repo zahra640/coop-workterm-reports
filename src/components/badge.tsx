@@ -13,7 +13,7 @@ export function BadgeContent({
     size: number;
 }) {
     if (badge.kind === "logo") {
-        return <Image src={badge.src} alt={alt} width={size} height={size} />;
+        return <Image src={badge.src} alt={alt} width={size} height={size} loading="eager" />;
     }
     return <>{badge.text}</>;
 }
