@@ -116,7 +116,7 @@ const summer2026: ReportContent = {
                 columns: ["Tool", "Where I used it", "Depth"],
                 rows: [
                     ["Laravel", "Core backend, REST endpoints, queued jobs", "Daily"],
-                    ["Vue", "Frontend inside an existing design system", "Weekly"],
+                    ["Vue", "Frontend inside an existing design system", "Daily"],
                     ["Pest", "Test-first on nearly every ticket", "Daily"],
                     ["MySQL", "Eloquent, migrations, SQL queries", "Weekly"],
                 ],

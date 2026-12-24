@@ -1,0 +1,88 @@
+/* Shared travel-journal pieces. Colour tokens live in globals.css. */
+
+/* ---------- spreads: two facing pages ---------- */
+.spread {
+    position: relative; display: grid; grid-template-columns: var(--cols, minmax(0, 1fr) minmax(0, 1.2fr)); max-width: 1320px; margin: 0 auto 48px;
+    background: var(--card); border-radius: 6px; perspective: 2400px;
+    box-shadow: 0 1px 0 #d9cfbd, 0 2px 0 #f6f1e6, 0 3px 0 #d9cfbd, 0 4px 0 #f6f1e6, 0 30px 60px -30px rgba(60, 45, 25, .45);
+}
+/* the gutter shadow down the spine */
+.spread::after { content: ""; position: absolute; top: 0; bottom: 0; left: var(--spine, calc(100% / 2.2)); width: 60px; margin-left: -30px; pointer-events: none; background: linear-gradient(90deg, transparent, rgba(80, 60, 30, .08) 42%, rgba(80, 60, 30, .16) 50%, rgba(80, 60, 30, .06) 58%, transparent); }
+.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.even::after { left: 50%; }
+.single { grid-template-columns: minmax(0, 1fr); }
+.single::after { display: none; }
+.leftPage, .rightPage { position: relative; min-width: 0; padding: 56px 60px 64px; }
+.rightPage { padding-left: 72px; }
+
+/* Spreads with data-reveal open like a book as they scroll in. */
+.spread[data-reveal] .leftPage { transform-origin: right center; transform: rotateY(50deg); opacity: 0; transition: transform 1.1s var(--e), opacity .6s ease; }
+.spread[data-reveal] .rightPage { opacity: 0; transform: translateY(20px); transition: opacity .8s ease .25s, transform .9s var(--e) .25s; }
+.spread[data-reveal].in .leftPage, .spread[data-reveal].in .rightPage { transform: none; opacity: 1; }
+
+.chapter { margin: 0 0 8px; font-family: var(--f-head), sans-serif; font-size: 13px; font-weight: 600; color: var(--tomato); }
+
+/* ---------- train window ---------- */
+.window {
+    --mx: 0; position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 30px; background: var(--sky);
+    box-shadow: 0 0 0 10px #f1ebdf, 0 0 0 12px #ddd2bf, 0 24px 40px -26px rgba(43, 38, 34, .5);
+    margin: 12px;
+}
+.sun { position: absolute; left: calc(60% - var(--mx) * 4%); top: 18%; width: 54px; height: 54px; border-radius: 50%; background: #fff7e0; transition: left .6s var(--e); }
+.layer { position: absolute; left: -10%; right: -10%; bottom: 0; background-repeat: repeat-x; transition: transform .6s var(--e), background-position 1.2s var(--e); }
+.far { height: 48%; background-image: radial-gradient(circle at 50% 100%, var(--far) 62%, transparent 62.5%); background-size: 280px 100%; background-position-x: calc(var(--x, 0) * -.1px); transform: translateX(calc(var(--mx) * -8px)); }
+.mid { height: 33%; background-image: radial-gradient(circle at 50% 100%, var(--mid) 60%, transparent 60.5%); background-size: 190px 100%; background-position-x: calc(var(--x, 0) * -.25px + 60px); transform: translateX(calc(var(--mx) * -18px)); }
+.near { height: 16%; background-color: var(--near); background-image: radial-gradient(circle at 50% 0%, var(--near) 60%, transparent 60.5%); background-size: 100px 34px; background-position: calc(var(--x, 0) * -.6px) -17px; transform: translateX(calc(var(--mx) * -30px)); }
+.poles { position: absolute; inset: 0; background-image: linear-gradient(90deg, transparent 0 calc(100% - 5px), rgba(43, 38, 34, .7) 0); background-size: 360px 100%; background-position-x: calc(var(--x, 0) * -1.4px); transition: background-position 1.2s var(--e); }
+.poles::before { content: ""; position: absolute; left: 0; right: 0; top: 24%; height: 2px; background: rgba(43, 38, 34, .3); }
+
+/* ---------- rubber stamps ---------- */
+.stamp {
+    --dx: 0px; --dy: 0px; position: absolute; z-index: 3;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 132px; height: 132px; padding: 10px;
+    border: 3px solid var(--ink); background: rgba(255, 253, 248, .35); color: var(--ink);
+    font-family: var(--f-head), sans-serif; text-transform: uppercase; text-align: center; cursor: grab; touch-action: none;
+    mix-blend-mode: multiply; opacity: 0; pointer-events: none;
+    transform: translate(var(--dx), var(--dy)) rotate(var(--r)) scale(2.2);
+}
+.stamp::before { content: ""; position: absolute; inset: 5px; border: 1.5px solid var(--ink); border-radius: inherit; }
+.stamped { opacity: .88; pointer-events: auto; transform: translate(var(--dx), var(--dy)) rotate(var(--r)); transition: transform .4s cubic-bezier(.5, 0, .75, 0), opacity .15s ease; }
+.stamped:hover { opacity: 1; }
+.lifted { cursor: grabbing; opacity: 1 !important; transition: none !important; transform: translate(var(--dx), var(--dy)) rotate(0deg) scale(1.08) !important; filter: drop-shadow(0 10px 12px rgba(0, 0, 0, .2)); mix-blend-mode: normal; }
+.round { border-radius: 50%; }
+.oval { border-radius: 50%; width: 160px; height: 110px; }
+.rect { border-radius: 8px; width: 150px; height: 104px; }
+.oct { clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); border-width: 0; background: var(--ink); color: var(--card); }
+.oct::before { border-color: var(--card); clip-path: inherit; border-width: 2px; }
+.stampTop { font-size: 10px; font-weight: 700; letter-spacing: .14em; }
+.stampMid { font-size: 14px; font-weight: 800; letter-spacing: .04em; line-height: 1.1; max-width: 100%; }
+.stampBot { font-size: 10px; font-weight: 700; letter-spacing: .1em; }
+
+/* ---------- split-flap departures board ---------- */
+.board { margin: 20px 0; padding: 18px 20px 10px; border-radius: 14px; background: var(--ink); color: #f4ecd8; font-family: var(--f-head), sans-serif; }
+.boardRow { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr) 100px; gap: 16px; align-items: center; padding: 10px 0; }
+.boardRow + .boardRow { border-top: 1px solid rgba(244, 236, 216, .12); }
+.boardHead { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--mustard); }
+.plat { font-size: 14px; color: rgba(244, 236, 216, .78); font-family: var(--f-news), serif; }
+.freq { font-size: 14px; font-weight: 600; color: var(--mustard); }
+.flapWord { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+.flap { position: relative; display: inline-block; width: 1.1em; height: 1.5em; overflow: hidden; border-radius: 3px; background: #2e3b40; font-size: var(--flap-size, 16px); font-weight: 700; line-height: 1.5em; text-align: center; }
+.flap::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(0, 0, 0, .45); }
+.flapRoll { display: flex; flex-direction: column; white-space: pre; transform: translateY(0); transition: transform .7s steps(2, end); transition-delay: calc(var(--d) * 1ms + .2s); }
+.in .flapRoll { transform: translateY(-3em); }
+
+@media (max-width: 1000px) {
+    .spread, .even { grid-template-columns: 1fr; }
+    .spread::after { display: none; }
+    .leftPage, .rightPage { padding: 40px 26px 48px; }
+    .boardRow { grid-template-columns: 1fr auto; }
+    .boardRow > :nth-child(2) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .spread[data-reveal] .leftPage, .spread[data-reveal] .rightPage { opacity: 1; transform: none; }
+    .far, .mid, .near, .poles { background-position-x: 0 !important; }
+}
+
+/* For stamps that are already "on" when they mount: press down once on arrival. */
+.thunk { animation: thunk .45s cubic-bezier(.5, 0, .75, 0) .5s backwards; }
+@keyframes thunk { from { opacity: 0; transform: rotate(var(--r)) scale(2.2); } }
