@@ -1,401 +1,248 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+// A work-term report as a hardcover travel journal.
+// - Journey bar along the top: one station per section, a train that follows your reading, and a stamp count.
+// - The book starts closed; the cover swings open onto the passport data page and the title page.
+// - Then the journal carries on down the page as one long open book: each section has a sticky side rail
+//   (a small window, its title and stamp) beside a wide text column. Goals are boarding passes you tear open.
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Caveat } from "next/font/google";
 import { termStatus, PLACEHOLDER, type Term } from "@/data/terms";
-import { getReport } from "@/data/reports";
-import type { Goal } from "@/data/reports/types";
-import { BadgeContent } from "@/components/badge";
-import styles from "./report.module.css";
+import { getReport, type ReportContent } from "@/data/reports";
+import { cx, vars } from "@/components/ui";
+import { ViewTransition } from "@/components/journal/vt";
+import { jumpTo, useReveal, useScrollFrame, useStation } from "@/components/journal/motion";
+import { SCENES, Stamp, Window } from "@/components/journal/parts";
+import j from "@/components/journal/journal.module.css";
+import s from "./report.module.css";
+import { BOARD, Blocks, Cover, DataPage, FlowBlock, JourneyBar, PassCard, TitlePage, flowOf, goalBlocks, minutes, nextPhase, reduced, splitTitle } from "./bookParts";
 
-// Handwriting for the scrapbook notes and labels.
-const hand = Caveat({ subsets: ["latin"], variable: "--font-hand" });
+type Phase = "closed" | "opening" | "open";
 
-const cx = (...c: (string | false | null | undefined)[]) =>
-    c.filter(Boolean).join(" ");
-
-// Custom properties (--r, --c, --i) drive each sticker's tilt, colour and stagger.
-const vars = (v: Record<string, string | number>) => v as CSSProperties;
-
-// Section numbers and anchor ids come from array order, so a report's content
-// file never has to keep its own numbering in sync.
-const pad = (i: number) => String(i + 1).padStart(2, "0");
-const anchorId = (i: number) => `s${pad(i)}`;
-
-// Sticky-note colours and tilts, cycled by index.
-const COLORS = ["#fff3a8", "#ffd6e0", "#c9f2e3", "#d9e4ff", "#ffe0c2"];
-const TILTS = [-2.5, 1.8, -1.2, 2.4, -1.8, 1.2];
-const color = (i: number) => COLORS[i % COLORS.length];
-const tilt = (i: number) => TILTS[i % TILTS.length];
-
-// A tech-stack "Depth" cell becomes stars on its sticker.
-const STARS: Record<string, number> = { Daily: 3, Weekly: 2, Monthly: 1 };
-
-/** The goal dialog's blocks, minus any the content file left empty. */
-const goalBlocks = (g: Goal) =>
-    (
-        [
-            ["Goal", g.goal],
-            ["Action plan", g.actions],
-            ["Measure of success", g.measure],
-            ["Reflection", g.reflection],
-        ] as const
-    ).filter(([, text]) => text.trim());
-
-type Sparkle = { id: number; x: number; y: number; dx: number; dy: number; c: string };
+/** Room left for the sticky site header and journey bar when scrolling to a section. */
+const BARS = 144;
 
 export default function ReportView({ term }: { term: Term }) {
-    const [openGoal, setOpenGoal] = useState<number | null>(null);
-    const [sparkles, setSparkles] = useState<Sparkle[]>([]);
-    const pageRef = useRef<HTMLElement>(null);
-    const barRef = useRef<HTMLDivElement>(null);
-    const dialogRef = useRef<HTMLDivElement>(null);
-    const sparkleId = useRef(0);
-
     const content = getReport(term.slug);
-    const goals: Goal[] = content?.sections.flatMap((s) => s.goals ?? []) ?? [];
+    if (!termStatus(term).published || !content) return <NotWritten term={term} />;
+    return <ScrollJournal term={term} content={content} />;
+}
 
-    // Things spring into place as they scroll into view.
+/** Keeps the cover's phase moving: opens shortly after `ready`, and lands on "open" even if transitionend never fires. */
+function usePhase(ready: boolean) {
+    const [phase, setPhase] = useState<Phase>("closed");
     useEffect(() => {
-        const obs = new IntersectionObserver(
-            (entries) =>
-                entries.forEach((e) => {
-                    if (e.isIntersecting) {
-                        e.target.classList.add(styles.in);
-                        obs.unobserve(e.target);
-                    }
-                }),
-            { rootMargin: "0px 0px -10% 0px" }
-        );
-        pageRef.current?.querySelectorAll("[data-reveal]").forEach((el) => obs.observe(el));
-        return () => obs.disconnect();
-    }, [content]);
-
-    // The washi-tape progress bar along the top.
+        if (!ready || phase !== "closed") return;
+        const t = setTimeout(() => setPhase(nextPhase), reduced() ? 0 : 700);
+        return () => clearTimeout(t);
+    }, [ready, phase]);
     useEffect(() => {
-        let frame = 0;
-        const update = () => {
-            frame = 0;
-            const max = document.documentElement.scrollHeight - window.innerHeight;
-            barRef.current?.style.setProperty(
-                "transform",
-                `scaleX(${max > 0 ? window.scrollY / max : 0})`
-            );
-        };
-        const onScroll = () => {
-            if (!frame) frame = requestAnimationFrame(update);
-        };
-        update();
-        window.addEventListener("scroll", onScroll, { passive: true });
-        return () => {
-            cancelAnimationFrame(frame);
-            window.removeEventListener("scroll", onScroll);
-        };
-    }, [content]);
+        if (phase !== "opening") return;
+        const t = setTimeout(() => setPhase("open"), 1400);
+        return () => clearTimeout(t);
+    }, [phase]);
+    return [phase, setPhase] as const;
+}
 
-    // The dialog node is reused when stepping between goals, so it keeps the
-    // previous goal's scroll position — send it back to the top on every change.
-    useEffect(() => {
-        dialogRef.current?.scrollTo({ top: 0 });
-    }, [openGoal]);
-
-    // Escape closes the dialog
-    useEffect(() => {
-        const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpenGoal(null);
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
-    }, []);
-
-    // A little burst of sparkles wherever you click.
-    const burst = (e: MouseEvent) => {
-        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-        const batch = Array.from({ length: 8 }, (_, i) => {
-            const a = (i / 8) * Math.PI * 2 + Math.random() * 0.4;
-            const d = 40 + Math.random() * 30;
-            return {
-                id: sparkleId.current++,
-                x: e.clientX,
-                y: e.clientY,
-                dx: Math.cos(a) * d,
-                dy: Math.sin(a) * d,
-                c: color(i),
-            };
-        });
-        setSparkles((prev) => [...prev, ...batch]);
-        const ids = new Set(batch.map((b) => b.id));
-        setTimeout(() => setSparkles((prev) => prev.filter((p) => !ids.has(p.id))), 800);
-    };
-
-    const badge = (
-        <div className={cx(styles.badge, term.badge.kind === "logo" && styles.hasLogo)}>
-            <BadgeContent badge={term.badge} alt={`${term.company} logo`} size={64} />
+function Fin({ count, n, onAgain }: { count: number; n: number; onAgain: () => void }) {
+    return (
+        <div className={s.fin}>
+            <span className={s.finWord}>End of this journey.</span>
+            <span className={s.finCount}>
+                {count}/{n} stamps collected
+            </span>
+            <Link href="/">See the other terms →</Link>
+            <button type="button" className={s.again} onClick={onAgain}>
+                ↺ back to the start
+            </button>
         </div>
     );
+}
 
-    // A term that exists but has no written report yet
-    if (!termStatus(term).published || !content) {
-        return (
-            <main className={cx(styles.page, hand.variable)}>
-                <div className={styles.wrap}>
-                    <Link href="/reports" className={styles.back}>
-                        ← back to reports
-                    </Link>
-                    <div className={styles.upcoming} style={vars({ "--c": color(0) })}>
-                        <span className={styles.pin} aria-hidden />
-                        {badge}
-                        <div className={styles.upStatus}>{termStatus(term).label}</div>
-                        <h1 className={styles.upTitle}>{term.company}</h1>
-                        <p className={styles.upMeta}>
-                            {term.code} · {term.range}
-                        </p>
-                        <p className={styles.upEmpty}>{PLACEHOLDER}</p>
-                    </div>
-                </div>
-            </main>
-        );
-    }
+/** A page. Adds the journal `.in` class shortly after it mounts (once the turn has landed) so split-flaps roll. */
+function Paper({ className, children }: { className?: string; children: ReactNode }) {
+    const ref = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        const t = setTimeout(() => ref.current?.classList.add(j.in), 650);
+        return () => clearTimeout(t);
+    }, []);
+    return (
+        <div ref={ref} className={className}>
+            {children}
+        </div>
+    );
+}
 
-    const activeGoal = openGoal !== null ? goals[openGoal] : null;
-    const step = (d: number) =>
-        setOpenGoal((cur) =>
-            cur === null ? null : (cur + d + goals.length) % goals.length
-        );
-    // Index of each goal within the flat list, so the dialog opens the right one.
-    let goalCursor = 0;
+/** The cover opens onto the first spread, then the journal carries on down the page as one long open book. */
+function ScrollJournal({ term, content }: { term: Term; content: ReportContent }) {
+    const root = useRef<HTMLElement>(null);
+    const [phase, setPhase] = usePhase(true);
+    const [torn, setTorn] = useState<Set<number>>(new Set());
+    const at = useStation(root, 0.45);
+    useScrollFrame(() => root.current?.style.setProperty("--x", String(Math.round(scrollY))));
+    useReveal(root, j.in);
+
+    const secs = content.sections;
+    const n = secs.length;
+    const goals = secs.flatMap((x) => x.goals ?? []);
+    const firstGoal = secs.map((_, i) => secs.slice(0, i).reduce((m, x) => m + (x.goals?.length ?? 0), 0));
+    const [lead, tail] = splitTitle(content.title);
+    const code = term.code.toUpperCase();
+    const board = vars({ "--board": BOARD[term.state] });
+    const openBook = () => setPhase(nextPhase);
+    const toGoal = (gi: number) => document.getElementById(`goal-${gi + 1}`)?.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
 
     return (
-        <main className={cx(styles.page, hand.variable)} ref={pageRef} onClick={burst}>
-            <div className={styles.progress} aria-hidden>
-                <div ref={barRef} />
-            </div>
+        <ViewTransition enter="page-turn" exit="page-turn" default="none">
+            <main className={s.scReader} ref={root}>
+                <JourneyBar className={s.scJourney} code={code} secs={secs} at={at} seen={at} onStop={(i) => jumpTo(root, i, BARS)} />
 
-            <div className={styles.wrap}>
-                <Link href="/reports" className={styles.back}>
-                    ← back to reports
-                </Link>
-
-                <header className={styles.hero}>
-                    <div className={styles.heroStickers}>
-                        {badge}
-                        <div className={styles.sticker}>{content.eyebrow}</div>
-                    </div>
-                    <h1 className={styles.title}>
-                        {content.title}
-                        <svg
-                            className={styles.squiggle}
-                            viewBox="0 0 300 20"
-                            preserveAspectRatio="none"
-                            aria-hidden
-                        >
-                            <path d="M2 12 Q 20 2, 38 12 T 75 12 T 112 12 T 150 12 T 187 12 T 225 12 T 262 12 T 298 12" />
-                        </svg>
-                    </h1>
-                    <div className={styles.tags}>
-                        {content.facts.map((f, i) => (
-                            <div
-                                key={f.label}
-                                className={styles.tag}
-                                style={vars({ "--i": i, "--r": `${tilt(i)}deg`, "--c": color(i) })}
-                            >
-                                <span>{f.label}</span>
-                                {f.value}
-                            </div>
-                        ))}
-                    </div>
-                    <div className={styles.hint}>
-                        {term.range} · scroll down!
-                        <span aria-hidden>↓</span>
-                    </div>
-                </header>
-
-                {content.sections.map((sec, i) => (
-                    <section
-                        key={anchorId(i)}
-                        id={anchorId(i)}
-                        className={styles.card}
-                        data-reveal
-                        style={vars({ "--r": `${tilt(i) * 0.4}deg` })}
-                    >
-                        <span className={styles.tape} aria-hidden />
-                        <div className={styles.secHead}>
-                            <span className={styles.circle}>{pad(i)}</span>
-                            <h2 className={styles.secTitle}>
-                                <span>{sec.title}</span>
-                            </h2>
+                <section className={s.scHero}>
+                    <div className={cx(s.book, s.scBook, phase === "closed" && s.closed, phase === "opening" && s.opening)} style={board}>
+                        <div className={cx(s.half, s.halfL)}>
+                            <Paper className={cx(s.paper, s.pageL, s.patterned)}>
+                                <div className={s.body}>
+                                    <DataPage term={term} content={content} />
+                                </div>
+                            </Paper>
                         </div>
+                        <div className={cx(s.half, s.halfR)}>
+                            <Paper className={cx(s.paper, s.pageR)}>
+                                <div className={s.body}>
+                                    <TitlePage term={term} content={content} howTo="Scroll down to read. The train up top jumps between stops." />
+                                </div>
+                            </Paper>
+                        </div>
+                        {phase !== "open" && <Cover term={term} lead={lead} tail={tail} back={<DataPage term={term} content={content} />} onOpen={openBook} onDone={() => setPhase("open")} />}
+                    </div>
+                    <button type="button" className={cx(s.scDown, phase === "open" && s.scDownOn)} onClick={() => jumpTo(root, 0, BARS)}>
+                        Start reading <span aria-hidden>↓</span>
+                    </button>
+                </section>
 
-                        {sec.paragraphs
-                            .filter((p) => p.trim())
-                            .map((p) => (
-                                <p key={p.slice(0, 40)} className={styles.para}>
-                                    {p}
-                                </p>
-                            ))}
-
-                        {sec.callouts && (
-                            <div className={styles.callouts}>
-                                {sec.callouts.map((c, ci) => (
-                                    <div
-                                        key={c.label}
-                                        className={styles.callout}
-                                        style={vars({ "--c": color(ci) })}
-                                    >
-                                        <span>{c.label}</span>
-                                        <strong>{c.value}</strong>
-                                        <p>{c.detail}</p>
+                <div className={s.scLong} style={board}>
+                    <div className={s.scPaper}>
+                        {secs.map((sec, si) => (
+                            <section key={sec.title} className={s.scRow} data-station>
+                                <aside className={s.scSide}>
+                                    <div className={s.scThumb}>
+                                        <Window scene={SCENES[si % SCENES.length]} className={s.scWin} />
+                                        <Stamp on={at > si} idx={si} top={code} mid={sec.title} bot="arrived ✓" className={s.scStamp} />
                                     </div>
-                                ))}
-                            </div>
-                        )}
-
-                        {sec.goals && (
-                            <>
-                                <div className={styles.scribble}>psst, tap a note to open it ↷</div>
-                                <div className={styles.notes}>
-                                    {sec.goals.map((goal) => {
-                                        const idx = goalCursor++;
+                                    <p className={j.chapter}>
+                                        Stop {si + 1} of {n} · {minutes(sec)} min
+                                    </p>
+                                    <h2>{sec.title}</h2>
+                                    {sec.goals && (
+                                        <ol className={cx(s.tabs, s.scTabs)} aria-label="Goals">
+                                            {goals.map((x, i) => (
+                                                <li key={x.title || i}>
+                                                    <button type="button" onClick={() => toGoal(i)}>
+                                                        <span className={s.tabNo}>{i + 1}</span>
+                                                        <span className={s.tabText}>{x.title}</span>
+                                                        {torn.has(i) && <span className={s.tabState}>✓</span>}
+                                                    </button>
+                                                </li>
+                                            ))}
+                                        </ol>
+                                    )}
+                                </aside>
+                                <div className={s.scMain}>
+                                    {flowOf(sec).map((b, bi) => (
+                                        <FlowBlock key={bi} b={b} sec={sec} />
+                                    ))}
+                                    {sec.goals?.map((g, i) => {
+                                        const gi = firstGoal[si] + i;
+                                        const isTorn = torn.has(gi);
                                         return (
-                                            <button
-                                                key={goal.title || idx}
-                                                type="button"
-                                                className={styles.note}
-                                                data-reveal
-                                                style={vars({
-                                                    "--i": idx,
-                                                    "--r": `${tilt(idx)}deg`,
-                                                    "--c": color(idx),
-                                                })}
-                                                onClick={() => setOpenGoal(idx)}
-                                            >
-                                                <span className={styles.pin} aria-hidden />
-                                                <span className={styles.noteNum}>goal #{idx + 1}</span>
-                                                <span className={styles.noteTitle}>
-                                                    {goal.title || "coming soon!"}
-                                                </span>
-                                                {goal.teaser && (
-                                                    <span className={styles.noteTeaser}>{goal.teaser}</span>
-                                                )}
-                                                <span className={cx(styles.stamp, styles[goal.met])}>
-                                                    {goal.status}
-                                                </span>
-                                            </button>
+                                            <div key={g.title || i} id={`goal-${gi + 1}`} className={s.scPass}>
+                                                <PassCard g={g} gi={gi} count={goals.length} torn={isTorn} onTear={() => setTorn((p) => new Set(p).add(gi))} />
+                                                <div className={cx(s.scDetails, isTorn && s.scDetailsOpen)}>
+                                                    <div>{isTorn && <Blocks items={goalBlocks(g)} />}</div>
+                                                </div>
+                                            </div>
                                         );
                                     })}
                                 </div>
-                            </>
-                        )}
-
-                        {sec.table && (
-                            <div className={styles.stickers}>
-                                {sec.table.rows.map((row, ri) => {
-                                    const last = row[row.length - 1];
-                                    const stars = STARS[last];
-                                    return (
-                                        <div
-                                            key={row[0]}
-                                            className={styles.roundSticker}
-                                            data-reveal
-                                            style={vars({
-                                                "--i": ri,
-                                                "--r": `${tilt(ri) * 3}deg`,
-                                                "--c": color(ri),
-                                            })}
-                                            title={row
-                                                .slice(1)
-                                                .map((cell, ci) => `${sec.table!.columns[ci + 1]}: ${cell}`)
-                                                .join("\n")}
-                                        >
-                                            <strong>{row[0]}</strong>
-                                            {stars !== undefined && (
-                                                <span className={styles.stars}>
-                                                    {"★".repeat(stars).padEnd(3, "☆")}
-                                                </span>
-                                            )}
-                                            <span className={styles.freq}>{last}</span>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        )}
-                    </section>
-                ))}
-
-                <div className={styles.end} data-reveal>
-                    thanks for reading! ♡
-                </div>
-            </div>
-
-            {/* goal dialog: the sticky note, up close */}
-            <div
-                className={cx(styles.backdrop, activeGoal && styles.open)}
-                onClick={(e) => e.target === e.currentTarget && setOpenGoal(null)}
-            >
-                {activeGoal && openGoal !== null && (
-                    <div
-                        key={openGoal}
-                        ref={dialogRef}
-                        className={styles.dialog}
-                        role="dialog"
-                        aria-modal="true"
-                        aria-label={activeGoal.title}
-                        style={vars({ "--c": color(openGoal), "--r": `${tilt(openGoal) * 0.5}deg` })}
-                    >
-                        <span className={styles.pin} aria-hidden />
-                        <div className={styles.dgTop}>
-                            <span className={styles.noteNum}>
-                                goal #{openGoal + 1} of {goals.length}
-                            </span>
-                            <button
-                                type="button"
-                                className={styles.dgClose}
-                                onClick={() => setOpenGoal(null)}
-                                aria-label="Close"
-                            >
-                                ✕
-                            </button>
-                        </div>
-                        <h3>{activeGoal.title || "coming soon!"}</h3>
-                        <span className={cx(styles.stamp, styles[activeGoal.met])}>
-                            {activeGoal.status}
-                        </span>
-                        {goalBlocks(activeGoal).map(([label, text]) => (
-                            <div key={label} className={styles.dgBlock}>
-                                <div className={styles.blockLabel}>{label}</div>
-                                <p>{text}</p>
-                            </div>
+                            </section>
                         ))}
-                        {!goalBlocks(activeGoal).length && (
-                            <p className={styles.dgEmpty}>still writing this one ✎</p>
-                        )}
-                        <div className={styles.dgNav}>
-                            <button type="button" className={styles.dgBtn} onClick={() => step(-1)}>
-                                ← previous
-                            </button>
-                            <button type="button" className={styles.dgBtn} onClick={() => step(1)}>
-                                next →
-                            </button>
+                        <div className={s.scFin}>
+                            <Fin count={at} n={n} onAgain={() => scrollTo({ top: 0, behavior: reduced() ? "auto" : "smooth" })} />
                         </div>
                     </div>
-                )}
-            </div>
+                </div>
+            </main>
+        </ViewTransition>
+    );
+}
 
-            {sparkles.map((p) => (
-                <span
-                    key={p.id}
-                    className={styles.sparkle}
-                    aria-hidden
-                    style={vars({
-                        left: `${p.x}px`,
-                        top: `${p.y}px`,
-                        "--dx": `${p.dx}px`,
-                        "--dy": `${p.dy}px`,
-                        "--c": p.c,
-                    })}
-                >
-                    ✦
-                </span>
-            ))}
-        </main>
+/** A term with no written report yet: the same hardcover passport, opening onto blank pages. */
+function NotWritten({ term }: { term: Term }) {
+    const status = termStatus(term).label;
+    const [phase, setPhase] = usePhase(true);
+    const lead = term.role ?? "Co-op";
+    const data = (
+        <div className={s.dataPage}>
+            <p className={s.dpHead}>
+                <span>Co-op passport</span>
+                <span>{term.code}</span>
+            </p>
+            <dl className={s.blankDl}>
+                <div>
+                    <dt>Employer</dt>
+                    <dd>{term.company}</dd>
+                </div>
+                <div>
+                    <dt>Dates</dt>
+                    <dd>{term.range}</dd>
+                </div>
+                {term.role && (
+                    <div>
+                        <dt>Role</dt>
+                        <dd>{term.role}</dd>
+                    </div>
+                )}
+                <div>
+                    <dt>Status</dt>
+                    <dd>{status}</dd>
+                </div>
+            </dl>
+        </div>
+    );
+    return (
+        <ViewTransition enter="page-turn" exit="page-turn" default="none">
+            <main className={cx(s.scReader, s.blankReader)}>
+                <section className={s.scHero}>
+                    <div className={cx(s.book, s.scBook, phase === "closed" && s.closed, phase === "opening" && s.opening)} style={vars({ "--board": BOARD[term.state] })}>
+                        <div className={cx(s.half, s.halfL)}>
+                            <Paper className={cx(s.paper, s.pageL, s.patterned)}>
+                                <div className={s.body}>
+                                    {data}
+                                    <Stamp on={phase === "open"} idx={term.state === "Current" ? 1 : 2} top={term.code} mid={status} bot={term.range} className={s.blankStamp} />
+                                </div>
+                            </Paper>
+                        </div>
+                        <div className={cx(s.half, s.halfR)}>
+                            <Paper className={cx(s.paper, s.pageR)}>
+                                <div className={cx(s.body, s.titlePage)}>
+                                    <Window scene={SCENES[term.state === "Current" ? 1 : 6]} className={s.blankWindow} />
+                                    <p className={s.kicker}>Pages still blank</p>
+                                    <h1>
+                                        {term.company}
+                                        <em> {term.code}</em>
+                                    </h1>
+                                    <p className={s.blankText}>{PLACEHOLDER}</p>
+                                    <Link href="/" className={s.shelf}>
+                                        ← all reports
+                                    </Link>
+                                </div>
+                            </Paper>
+                        </div>
+                        {phase !== "open" && <Cover term={term} lead={lead} tail={term.company} back={data} onOpen={() => setPhase(nextPhase)} onDone={() => setPhase("open")} />}
+                    </div>
+                </section>
+            </main>
+        </ViewTransition>
     );
 }
